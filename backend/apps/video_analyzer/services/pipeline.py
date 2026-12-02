@@ -32,90 +32,78 @@ def run(upload_id):
         db.mark_failed(upload_id, str(exc) or exc.__class__.__name__)
 
 
-COURT_MARGIN = 1     # meters; people further outside the lines are ignored (bench, crowd)
-SMOOTH_FRAMES = 5    # average each player's last 5 positions so the dots don't jump
-COLOR_SAMPLES = 10   # jersey color = average of up to 10 frames
-MAX_SUGGESTIONS = 30
-
-
-def on_court(pos):
-    """True if a position (in meters) is on the court, or just outside it."""
-    x, y = pos
-    return -COURT_MARGIN <= x <= 40 + COURT_MARGIN and -COURT_MARGIN <= y <= 20 + COURT_MARGIN
+TRAIL_SECONDS = 2
 
 
 def analyze(upload):
-    """Runs every stage on the video and saves the results."""
+    """Follows the clicked player, then saves a side-by-side video, a heatmap, and stats."""
     # Imported here because they need OpenCV, which the normal server doesn't have.
     import cv2
 
-    from . import homography, render, tactics, teams, tracking
+    from . import homography, player, render, tracking
 
     video_path = default_storage.path(upload["file_path"])
-
-    # 1. Find the players and the ball in every frame (in pixels).
-    tracked = tracking.track_video(video_path)
-
-    # 2. Move everyone to court meters, and drop anyone who isn't on the court.
-    matrix = homography.make_matrix(upload["corners"])
-    for frame_info in tracked:
-        players = []
-        for player in frame_info["players"]:
-            player["pos"] = homography.to_court(matrix, player["feet"])
-            if on_court(player["pos"]):
-                players.append(player)
-        frame_info["players"] = players
-        if frame_info["ball"] is not None:
-            frame_info["ball"] = homography.to_court(matrix, frame_info["ball"])
-
-    # 3. Average each player's jersey color over several frames, then split the teams.
     video = cv2.VideoCapture(video_path)
     fps = (video.get(cv2.CAP_PROP_FPS) or 30) / tracking.FRAME_STEP  # tracked frames per second
-    samples = {}
-    frame_number = 0
-    for frame_info in tracked:
-        while frame_number < frame_info["frame"]:  # skip the frames that weren't tracked
-            video.grab()
-            frame_number += 1
-        ok, frame = video.read()
-        frame_number += 1
-        if not ok:
-            break
-        for player in frame_info["players"]:
-            player_samples = samples.setdefault(player["id"], [])
-            if len(player_samples) < COLOR_SAMPLES:
-                player_samples.append(teams.jersey_color(frame, player["box"]))
     video.release()
-    colors = {}
-    for player_id, player_samples in samples.items():
-        colors[player_id] = teams.average(player_samples)
-    team_of = teams.split_into_teams(colors)
 
-    # 4. Smooth each player's position over their last few frames.
-    history = {}
-    court_frames = []
+    # 1. Find everyone in every 3rd frame, with tracking IDs (in pixels).
+    tracked = tracking.track_video(video_path)
+    if not tracked or not tracked[0]["players"]:
+        raise ValueError("No players were found at the start of the video.")
+
+    # 2. Find which player was clicked on the first frame.
+    player_id = player.pick_player(tracked[0]["players"], upload["player_point"])
+
+    # 3. Move everyone to court meters, then follow that one player.
+    matrix = homography.make_matrix(upload["corners"])
+    frames = []
     for frame_info in tracked:
         players = []
-        for player in frame_info["players"]:
-            recent = history.setdefault(player["id"], [])
-            recent.append(player["pos"])
-            del recent[:-SMOOTH_FRAMES]
-            players.append({"id": player["id"], "team": team_of[player["id"]], "pos": teams.average(recent)})
-        court_frames.append({"players": players, "ball": frame_info["ball"]})
+        for p in frame_info["players"]:
+            players.append({"id": p["id"], "box": p["box"], "pos": homography.to_court(matrix, p["feet"])})
+        frames.append(players)
+    followed = player.follow_player(frames, player_id)
 
-    # 5. Check once per second and keep one new suggestion each time, with the time.
-    suggestions = []
-    seen = set()
-    for i in range(0, len(court_frames), max(1, int(fps))):
-        seconds = round(i / fps)
-        for suggestion in tactics.suggest(court_frames[i]["players"], court_frames[i]["ball"]):
-            if suggestion["text"] not in seen and len(suggestions) < MAX_SUGGESTIONS:
-                seen.add(suggestion["text"])
-                suggestions.append({"time": seconds, "text": f"{seconds // 60}:{seconds % 60:02d} — {suggestion['text']}"})
+    # 4. Where everyone else is, and how much space the player had.
+    raw_path = []
+    others = []
+    spaces = []
+    for i in range(len(frames)):
+        pos = followed[i]["pos"] if followed[i] else None
+        raw_path.append(pos)
+        others.append(player.others_on_court(frames[i], followed[i]))
+        spaces.append(player.space(pos, others[-1]))
+    path = player.smooth(raw_path)
+
+    # 5. Save the video, the heatmap, and the stats.
+    name = f"results/{upload['owner_id']}/{uuid.uuid4().hex}"
+    os.makedirs(os.path.dirname(default_storage.path(name)), exist_ok=True)
+    pictures = draw_pictures(video_path, tracking.FRAME_STEP, followed, path, others, spaces, fps)
+    render.save_video(pictures, default_storage.path(name + ".mp4"), fps)
+    render.save_heatmap(path, default_storage.path(name + ".png"))
+    db.save_results(upload["id"], name + ".mp4", name + ".png", {"stats": player.stats(path, fps, spaces)})
+
+
+def draw_pictures(video_path, frame_step, followed, path, others, spaces, fps):
+    """Yields one picture per tracked frame: the real video on the left, the court on the right."""
+    import cv2
+
+    from . import render
+
+    trail_length = max(1, round(fps * TRAIL_SECONDS))
+    video = cv2.VideoCapture(video_path)
+    frame_number = 0
+    i = 0
+    while i < len(path) and video.grab():
+        if frame_number % frame_step == 0:
+            ok, frame = video.retrieve()
+            if not ok:
                 break
-
-    # 6. Draw the top-down video and save the results.
-    result_path = f"results/{upload['owner_id']}/{uuid.uuid4().hex}.mp4"
-    os.makedirs(os.path.dirname(default_storage.path(result_path)), exist_ok=True)
-    render.save_video(court_frames, default_storage.path(result_path), fps)
-    db.save_results(upload["id"], result_path, {"suggestions": suggestions})
+            box = followed[i]["box"] if followed[i] else None
+            left = render.draw_original(frame, box)
+            right = render.draw_frame(path[max(0, i - trail_length) : i + 1], others[i], spaces[i])
+            yield render.side_by_side(left, right)
+            i += 1
+        frame_number += 1
+    video.release()

@@ -41,7 +41,7 @@ export default function VideoAnalyzerPage({ onBack }) {
         <p className="eyebrow mb-2">VIDEO ANALYZER</p>
         <h1 className="fw-bold">Upload a game</h1>
         <p className="lead text-secondary">
-          Upload a 5v5 futsal clip to track players, see a top-down view, and get passing hints.
+          Upload a futsal clip, pick a player, and see how far and fast they ran and where they spent their time.
         </p>
       </header>
       {step}

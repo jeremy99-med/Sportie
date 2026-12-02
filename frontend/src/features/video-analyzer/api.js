@@ -12,10 +12,7 @@ export const listUploads = () => apiFetch(UPLOADS);
 
 export const getUpload = (id) => apiFetch(`${UPLOADS}${id}/`);
 
-export const analyzeUpload = (id, corners, attackDirection) =>
-  apiFetch(`${UPLOADS}${id}/analyze/`, {
-    method: "POST",
-    body: { corners, attack_direction: attackDirection },
-  });
+export const analyzeUpload = (id, corners, player) =>
+  apiFetch(`${UPLOADS}${id}/analyze/`, { method: "POST", body: { corners, player } });
 
 export const deleteUpload = (id) => apiFetch(`${UPLOADS}${id}/`, { method: "DELETE" });
