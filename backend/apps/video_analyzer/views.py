@@ -14,7 +14,6 @@ from .services import frames, pipeline
 
 VIDEO_EXTENSIONS = [".mp4", ".mov", ".avi", ".mkv", ".webm"]
 MAX_UPLOAD_MB = 500
-DIRECTIONS = ["left_to_right", "right_to_left"]
 
 
 def error(message, status=400):
@@ -68,7 +67,7 @@ def upload_detail(request, upload_id):
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def analyze(request, upload_id):
-    """Saves the court corners and attack direction, then starts the analysis."""
+    """Saves the court corners and the clicked player, then starts the analysis."""
     upload = db.get_my_upload(upload_id, request.user.id)
     if upload is None:
         return error("Video not found.", 404)
@@ -76,13 +75,13 @@ def analyze(request, upload_id):
         return error("This video is already being analyzed.", 409)
 
     corners = request.data.get("corners")
-    direction = request.data.get("attack_direction")
-    if not is_four_points(corners):
+    player = request.data.get("player")
+    if not (isinstance(corners, list) and len(corners) == 4 and all(is_point(p) for p in corners)):
         return error("Send 4 corners, each as [x, y].")
-    if direction not in DIRECTIONS:
-        return error("attack_direction must be left_to_right or right_to_left.")
+    if not is_point(player):
+        return error("Send the player you clicked as [x, y].")
 
-    db.start_analysis(upload_id, corners, direction)
+    db.start_analysis(upload_id, corners, player)
     pipeline.start(upload_id)
     return Response(upload_to_json(db.get_upload(upload_id)), status=202)
 
@@ -101,6 +100,13 @@ def result(request, upload_id):
     return send_file(request, upload_id, "topdown_video_path", "video/mp4")
 
 
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def heatmap(request, upload_id):
+    """Returns the heatmap picture."""
+    return send_file(request, upload_id, "heatmap_path", "image/png")
+
+
 def send_file(request, upload_id, field, content_type):
     upload = db.get_my_upload(upload_id, request.user.id)
     if upload is None or not upload[field]:
@@ -108,17 +114,19 @@ def send_file(request, upload_id, field, content_type):
     return FileResponse(default_storage.open(upload[field], "rb"), content_type=content_type)
 
 
-def is_four_points(corners):
-    """True if corners is 4 [x, y] pairs of non-negative numbers."""
-    def is_number(v):
-        return isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0
-
-    return (isinstance(corners, list) and len(corners) == 4 and all(
-        isinstance(p, list) and len(p) == 2 and all(is_number(v) for v in p) for p in corners))
+def is_point(point):
+    """True if point is [x, y] with two non-negative numbers."""
+    if not isinstance(point, list) or len(point) != 2:
+        return False
+    for value in point:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+            return False
+    return True
 
 
 def delete_upload_and_files(upload):
-    for path in (upload["file_path"], upload["first_frame_path"], upload["topdown_video_path"]):
+    for path in (upload["file_path"], upload["first_frame_path"], upload["topdown_video_path"],
+                 upload["heatmap_path"]):
         if path:
             default_storage.delete(path)
     db.delete_upload(upload["id"])

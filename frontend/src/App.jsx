@@ -6,7 +6,7 @@ const features = [
   {
     name: "Video Analyzer",
     description:
-      "Review futsal footage with player tracking, top-down views, and tactical suggestions.",
+      "Follow one player through a futsal clip: distance, speed, top-down movement, and a heatmap.",
     path: "video-analyzer",
   },
   {

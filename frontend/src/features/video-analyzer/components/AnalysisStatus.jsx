@@ -1,20 +1,13 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { getUpload } from "../api.js";
 
-// Shows a spinner while the video is analyzed, then the results.
+// Shows a spinner while the video is analyzed, then the player's stats, video, and heatmap.
 export default function AnalysisStatus({ upload, onChange, onStartOver }) {
-  const videoRef = useRef(null);
-
   useEffect(() => {
     if (upload.status !== "processing") return undefined;
     const timer = setInterval(() => getUpload(upload.id).then(onChange).catch(() => {}), 3000);
     return () => clearInterval(timer);
   }, [upload.id, upload.status, onChange]);
-
-  function jumpTo(seconds) {
-    videoRef.current.currentTime = seconds;
-    videoRef.current.play();
-  }
 
   const startOverButton = (
     <button type="button" className="btn btn-outline-secondary mt-3" onClick={onStartOver}>
@@ -27,7 +20,7 @@ export default function AnalysisStatus({ upload, onChange, onStartOver }) {
       <div className="card border-0 shadow-sm">
         <div className="card-body p-4 d-flex align-items-center gap-3" role="status">
           <div className="spinner-border text-sp-cyan" aria-hidden="true" />
-          <span>Analyzing your video. This takes about a minute...</span>
+          <span>Following your player. This takes about a minute...</span>
         </div>
       </div>
     );
@@ -44,14 +37,33 @@ export default function AnalysisStatus({ upload, onChange, onStartOver }) {
     );
   }
 
-  const suggestions = upload.summary?.suggestions ?? [];
+  const stats = upload.summary?.stats ?? {};
+  const tiles = [
+    ["Distance covered", `${stats.distance_m ?? 0} m`],
+    ["Top speed", `${stats.top_speed_kmh ?? 0} km/h`],
+    ["Average speed", `${stats.average_speed_kmh ?? 0} km/h`],
+    ["Time in left / right half", `${stats.left_half_pct ?? 0}% / ${100 - (stats.left_half_pct ?? 0)}%`],
+    ["Average space around them", `${stats.average_space_m ?? 0} m`],
+    ["Time with open space (3 m+)", `${stats.open_pct ?? 0}%`],
+  ];
+
   return (
     <div className="card border-0 shadow-sm">
       <div className="card-body p-4">
-        <h2 className="h5 mb-3">Top-down view</h2>
+        <div className="row g-3 mb-4">
+          {tiles.map(([label, value]) => (
+            <div className="col-6 col-lg-4" key={label}>
+              <div className="border rounded p-3 h-100">
+                <div className="small text-sp-muted">{label}</div>
+                <div className="fs-4 fw-bold">{value}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <h2 className="h5 mb-2">Video and top-down view</h2>
         {upload.topdown_video_url && (
           <video
-            ref={videoRef}
             src={upload.topdown_video_url}
             className="w-100 rounded"
             autoPlay
@@ -61,28 +73,23 @@ export default function AnalysisStatus({ upload, onChange, onStartOver }) {
             controls
           />
         )}
-        <p className="small text-sp-muted mt-2 mb-4">🔴 Team A · 🔵 Team B · 🟡 Ball</p>
-
-        <h2 className="h5">Suggestions</h2>
-        <p className="small text-sp-muted">
-          These are hints from simple rules, not verdicts. They can be wrong. Click one to jump to it.
+        <p className="small text-sp-muted mt-2 mb-4">
+          Red box and red dot: your player. White dots: everyone else. The ring is 3 m around your
+          player. It is green when nobody is inside it (open space) and orange when someone is close.
         </p>
-        {suggestions.length === 0 ? (
-          <p className="text-sp-muted">No suggestions for this clip.</p>
-        ) : (
-          <div className="list-group">
-            {suggestions.map((s, i) => (
-              <button
-                key={i}
-                type="button"
-                className="list-group-item list-group-item-action"
-                onClick={() => jumpTo(s.time ?? 0)}
-              >
-                {s.text}
-              </button>
-            ))}
+
+        <div className="row">
+          <div className="col-12 col-lg-8">
+            <h2 className="h5 mb-3">Heatmap</h2>
+            {upload.heatmap_url && (
+              <img src={upload.heatmap_url} alt="Where the player spent the most time" className="w-100 rounded" />
+            )}
           </div>
-        )}
+        </div>
+
+        <p className="small text-sp-muted mt-3 mb-0">
+          Estimates from the video. They can be off when the player is hidden or the camera moves.
+        </p>
         {startOverButton}
       </div>
     </div>
