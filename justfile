@@ -46,6 +46,15 @@ test *args:
 test-cv:
     cd backend && ../.venv/bin/pytest -q -p no:cacheprovider apps/video_analyzer/tests/test_detection.py apps/video_analyzer/tests/test_tracking.py apps/video_analyzer/tests/test_homography.py apps/video_analyzer/tests/test_teams.py
 
+# Run the Playwright E2E tests against the running stack (`just up-video` first).
+# Extra args go to Playwright, e.g. `just e2e --grep heatmap`. Override clicks with env vars, e.g.
+# `E2E_CORNERS='[[158,234],[245,570],[954,287],[629,184]]' E2E_PLAYER='[401,292]' just e2e`
+e2e *args:
+    {{dc}} --profile e2e run --rm \
+      -e E2E_VIDEO -e E2E_CORNERS -e E2E_PLAYER -e E2E_USERNAME -e E2E_PASSWORD \
+      -e E2E_ANALYSIS_TIMEOUT -e E2E_EXPECT_STATS -e E2E_CONFIG \
+      e2e sh -c "npm install --no-audit --no-fund --silent && npx playwright test {{args}}"
+
 # Check the frontend builds without errors
 build:
     {{dc}} run --rm --no-deps frontend npm run build
