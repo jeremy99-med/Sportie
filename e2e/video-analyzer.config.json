@@ -1,0 +1,22 @@
+{
+  "video": "backend/media/videos/5/b491fd7afe8c4771bb27888985210d77.mov",
+
+  "_points": "Pixels in the video's own resolution (960x600 for this clip), clicked in this order: corner 1, 2, 3, 4, then the player. Measured from the screenshot of a manual run.",
+  "corners": [[158, 234], [245, 570], [954, 287], [629, 184]],
+  "player": [401, 292],
+
+  "analysisTimeoutSeconds": 600,
+
+  "_expectedStats": "Optional. Each stat must be within `tolerance` (fraction) of the value here. Set to null to only check that the stats look sane.",
+  "expectedStats": {
+    "distance_m": 95.9,
+    "top_speed_kmh": 30.2,
+    "average_speed_kmh": 12.9,
+    "left_half_pct": 65,
+    "average_space_m": 6.8,
+    "open_pct": 85
+  },
+  "tolerance": 0.15,
+
+  "deleteUploadAfterTest": true
+}

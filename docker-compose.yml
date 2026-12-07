@@ -89,6 +89,24 @@ services:
         condition: service_healthy
     command: npm run dev -- --host 0.0.0.0
 
+  # Playwright E2E tests. Uses the frontend container's network, so the browser reaches the app at
+  # localhost:5173 (a host Django already allows). Start the stack first with `just up-video`.
+  e2e:
+    profiles: ["e2e"]
+    image: mcr.microsoft.com/playwright:v1.65.2-noble
+    network_mode: "service:frontend"
+    working_dir: /sportie/e2e
+    init: true
+    ipc: host  # Chromium needs more shared memory than Docker's default
+    environment:
+      BASE_URL: http://localhost:5173
+    volumes:
+      - ./e2e:/sportie/e2e
+      - e2e_node_modules:/sportie/e2e/node_modules
+      - ./backend/media:/sportie/backend/media:ro  # test videos
+    command: sh -c "npm install --no-audit --no-fund && npx playwright test"
+
 volumes:
   postgres_data:
   frontend_node_modules:
+  e2e_node_modules:

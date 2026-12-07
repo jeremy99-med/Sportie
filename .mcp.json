@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "playwright-test": {
+      "command": "docker",
+      "args": [
+        "compose", "--profile", "dev", "--profile", "e2e",
+        "run", "--rm", "-T", "e2e",
+        "sh", "-c", "npm install --no-audit --no-fund --silent >&2 && exec npx playwright run-test-mcp-server"
+      ]
+    }
+  }
+}
